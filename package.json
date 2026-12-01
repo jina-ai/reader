@@ -64,7 +64,7 @@
   "devDependencies": {
     "@types/koa": "^2.15.0",
     "@types/lodash": "^4.17.24",
-    "@types/node": "^24.12.0",
+    "@types/node": "^26.6.11",
     "@types/set-cookie-parser": "^2.4.7",
     "@types/supertest": "^7.2.0",
     "@typescript-eslint/eslint-plugin": "^5.12.0",
