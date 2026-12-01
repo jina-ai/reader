@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:24 AS base
+FROM node:25 AS base
 
 FROM base AS build-amd64
 RUN apt-get update \
