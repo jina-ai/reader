@@ -34,7 +34,7 @@ jobs:
         run: npm run test:coverage
 
       - name: upload coverage to Codecov
-        uses: codecov/codecov-action@v6
+        uses: codecov/codecov-action@v7
         with:
           files: coverage/lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
