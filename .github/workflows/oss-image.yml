@@ -58,7 +58,7 @@ jobs:
         if: github.ref_type == 'tag'
       - name: Docker meta
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: |
             ghcr.io/jina-ai/reader
