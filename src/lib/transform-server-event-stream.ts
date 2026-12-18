@@ -1,8 +1,10 @@
 import { TPM } from 'civkit/civ-rpc';
 import { parseJSONText } from 'civkit/vectorize';
 import { Transform, TransformCallback, TransformOptions } from 'stream';
+import { StringDecoder } from 'string_decoder';
 
 export class InputServerEventStream extends Transform {
+    private readonly decoder = new StringDecoder('utf8');
     cache: string[] = [];
 
     constructor(options?: TransformOptions) {
@@ -76,13 +78,14 @@ export class InputServerEventStream extends Transform {
             this.push(null);
         }
 
-        this.cache.push(chunk.toString());
+        this.cache.push(this.decoder.write(chunk));
         this.decodeRoutine();
 
         callback();
     }
 
     override _final(callback: (error?: Error | null | undefined) => void): void {
+        this.cache.push(this.decoder.end());
         this.decodeRoutine();
         callback();
     }

@@ -129,6 +129,17 @@ describe('InputServerEventStream: basic data event', () => {
         const items = await promise;
         assert.equal(items[0].data, 'split');
     });
+
+    it('preserves UTF-8 characters split across buffer writes', async () => {
+        const stream = new InputServerEventStream();
+        const promise = collectObjects(stream);
+        const bytes = Buffer.from('data: 你好🌍\n\n');
+        for (const byte of bytes) {
+            stream.write(Buffer.from([byte]));
+        }
+        stream.end();
+        assert.deepEqual(await promise, [{ data: '你好🌍' }]);
+    });
 });
 
 describe('InputServerEventStream: edge cases', () => {
