@@ -22,7 +22,7 @@ Build / run:
 Local services (`docker compose up -d`):
 - `minio` on `:9000` (API) / `:9001` (console) — also aliased as `minio.dev.jina.ai`. Only needed when running with `BucketStorageLayer`.
 
-VSCode F5 launches `Debug Stand Alone Crawl` (or `Search` / `SERP`), which runs `Backend:prepare` (docker compose + tsc watch) first. `--env-file=.secret.local` is loaded by Node directly — that file is gitignored and must be created locally.
+VSCode F5 launches `Debug Stand Alone Crawl` (or `Search` / `SERP`), which runs the TypeScript watcher through `Backend:prepare` first. Start the optional bucket cache separately when using it. `--env-file=.secret.local` is loaded by Node directly — that file is gitignored and must be created locally.
 
 Three independent stand-alone servers:
 - `build/stand-alone/crawl.js` — mounts `CrawlerHost` (the `r.jina.ai` surface).
