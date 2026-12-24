@@ -18,6 +18,9 @@ If you're not sure where to start, take a look at [architecture.md](./architectu
 git clone git@github.com:jina-ai/reader.git
 cd reader
 npm install
+# Fetch the external assets (e.g. licensed/GeoLite2-City.mmdb) that the build's
+# integrity check requires; idempotent, skips files already present
+npm run assets:download
 # Optional: only if you want the local bucket cache
 docker compose up -d
 ```
