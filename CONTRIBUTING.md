@@ -18,6 +18,9 @@ If you're not sure where to start, take a look at [architecture.md](./architectu
 git clone git@github.com:jina-ai/reader.git
 cd reader
 npm install
+# Fetch the external assets (e.g. licensed/GeoLite2-City.mmdb) that the build's
+# integrity check requires; idempotent, skips files already present
+npm run assets:download
 # Optional: only if you want the local bucket cache
 docker compose up -d
 ```
@@ -30,13 +33,12 @@ docker compose up -d
 
 ### Running the server
 
-In VSCode, press `F5` to launch the debugger.
+In VS Code, press `F5` to launch the debugger. The launch task starts the TypeScript watcher. For bucket-cached development, start the optional Docker Compose service separately and set the bucket environment variables below.
 
-Or, after exporting the environment variables (see below):
+To build and start the crawler from a terminal:
 
 ```bash
-docker compose up -d
-npm run dev
+npm run serve
 ```
 
 ### Useful scripts

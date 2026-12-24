@@ -56,7 +56,6 @@
         {
             "label": "Backend:prepare",
             "dependsOn": [
-                "Backend:docker-compose:up",
                 "Backend:build:watch"
             ],
         }
