@@ -282,18 +282,28 @@ export class PDFExtractor extends AsyncService {
         }
 
 
-        const doc = await loadingTask.promise;
-        const meta = await doc.getMetadata();
+        let doc: Awaited<typeof loadingTask.promise> | undefined;
+        try {
+            doc = await loadingTask.promise;
+            const meta = await doc.getMetadata();
 
-        const textItems: TextItem[][] = [];
+            const textItems: TextItem[][] = [];
 
-        for (const pg of _.range(0, doc.numPages)) {
-            const page = await doc.getPage(pg + 1);
-            const textContent = await page.getTextContent({ includeMarkedContent: true });
-            textItems.push((textContent.items as TextItem[]));
+            for (const pg of _.range(0, doc.numPages)) {
+                const page = await doc.getPage(pg + 1);
+                try {
+                    const textContent = await page.getTextContent({ includeMarkedContent: true });
+                    textItems.push((textContent.items as TextItem[]));
+                } finally {
+                    page.cleanup();
+                }
+            }
+
+            return { meta: meta.info as Record<string, any>, ...this.digestTextItems(textItems) } as ExtractedPDF;
+        } finally {
+            await doc?.destroy().catch(() => undefined);
+            await loadingTask.destroy().catch(() => undefined);
         }
-
-        return { meta: meta.info as Record<string, any>, ...this.digestTextItems(textItems) } as ExtractedPDF;
     }
 
     async extractRendered(filePath: string, targetPath: string, pagesBeingRendered: number[] | Set<number> = [1, 2, 3]) {
@@ -310,62 +320,72 @@ export class PDFExtractor extends AsyncService {
         });
 
 
-        const doc = await loadingTask.promise;
-        const meta = await doc.getMetadata();
+        let doc: Awaited<typeof loadingTask.promise> | undefined;
+        try {
+            doc = await loadingTask.promise;
+            const meta = await doc.getMetadata();
 
-        const vecs: {
-            page: number;
-            width?: number;
-            height?: number;
-            pngPath?: string;
-            textItems: TextItem[];
-        }[] = [];
+            const vecs: {
+                page: number;
+                width?: number;
+                height?: number;
+                pngPath?: string;
+                textItems: TextItem[];
+            }[] = [];
 
-        for (const pg of _.range(0, doc.numPages)) {
-            const pn = pg + 1;
-            const page = await doc.getPage(pn);
-            const mixin: Partial<typeof vecs[number]> = {};
-            if (pageRenderSet.has(pn)) {
-                const viewport = page.getViewport({ scale: 2, });
-                const canvas = this.canvasService.canvas.createCanvas(viewport.width, viewport.height);
-                const c2d = canvas.getContext('2d');
-                await page.render({
-                    // @ts-ignore
-                    canvasContext: c2d,
-                    viewport: viewport,
-                }).promise;
-                const pngBuffer = canvas.toBuffer('image/png');
-                const fPath = path.join(targetPath, `_${pn}.png`);
-                await writeFile(fPath, pngBuffer, { flush: true });
-                Object.assign(mixin, {
-                    width: viewport.width,
-                    height: viewport.height,
-                    pngPath: fPath,
-                });
+            for (const pg of _.range(0, doc.numPages)) {
+                const pn = pg + 1;
+                const page = await doc.getPage(pn);
+                try {
+                    const mixin: Partial<typeof vecs[number]> = {};
+                    if (pageRenderSet.has(pn)) {
+                        const viewport = page.getViewport({ scale: 2, });
+                        const canvas = this.canvasService.canvas.createCanvas(viewport.width, viewport.height);
+                        const c2d = canvas.getContext('2d');
+                        await page.render({
+                            // @ts-ignore
+                            canvasContext: c2d,
+                            viewport: viewport,
+                        }).promise;
+                        const pngBuffer = canvas.toBuffer('image/png');
+                        const fPath = path.join(targetPath, `_${pn}.png`);
+                        await writeFile(fPath, pngBuffer, { flush: true });
+                        Object.assign(mixin, {
+                            width: viewport.width,
+                            height: viewport.height,
+                            pngPath: fPath,
+                        });
+                    }
+
+                    const textContent = await page.getTextContent({ includeMarkedContent: true });
+                    const vec = {
+                        ...mixin,
+                        page: pn,
+                        textItems: textContent.items as TextItem[],
+                    };
+                    vecs.push(vec);
+                } finally {
+                    page.cleanup();
+                }
             }
 
-            const textContent = await page.getTextContent({ includeMarkedContent: true });
-            const vec = {
-                ...mixin,
-                page: pn,
-                textItems: textContent.items as TextItem[],
+            const textItems = vecs.map((x) => x.textItems);
+            const articleStats = this.calcArticleHeightsStats(textItems);
+
+            return {
+                ...this.digestTextItems(textItems, articleStats),
+                meta: meta.info as Record<string, any>,
+                pages: vecs.map((x) => {
+                    return {
+                        ...this.digestTextItems([x.textItems], articleStats),
+                        ...x,
+                    };
+                })
             };
-            vecs.push(vec);
+        } finally {
+            await doc?.destroy().catch(() => undefined);
+            await loadingTask.destroy().catch(() => undefined);
         }
-
-        const textItems = vecs.map((x) => x.textItems);
-        const articleStats = this.calcArticleHeightsStats(textItems);
-
-        return {
-            ...this.digestTextItems(textItems, articleStats),
-            meta: meta.info as Record<string, any>,
-            pages: vecs.map((x) => {
-                return {
-                    ...this.digestTextItems([x.textItems], articleStats),
-                    ...x,
-                };
-            })
-        };
     }
 
     parsePdfDate(pdfDate: string | undefined) {
