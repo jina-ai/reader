@@ -2,7 +2,7 @@ import { AsyncService } from 'civkit/async-service';
 import { singleton } from 'tsyringe';
 import { Blob } from 'buffer';
 
-import { Curl, CurlCode, CurlFeature, HeaderInfo, Browser, getChromeConfig } from '@nomagick/node-libcurl-impersonate';
+import { Curl, CurlCode, CurlFeature, HeaderInfo } from '@nomagick/node-libcurl-impersonate';
 import { parseString as parseSetCookieString } from 'set-cookie-parser';
 
 import { ScrappingOptions } from './puppeteer';
@@ -38,7 +38,7 @@ export class CurlControl extends AsyncService {
 
     lifeCycleTrack = new WeakMap();
 
-    impersonateCfg?: ReturnType<typeof getChromeConfig>;
+    impersonateTarget: string = 'chrome136';
 
     constructor(
         protected globalLogger: GlobalLogger,
@@ -62,17 +62,25 @@ export class CurlControl extends AsyncService {
     }
 
     impersonateChrome(ua: string) {
-        this.chromeVersion = ua.match(/Chrome\/(\d+)/)![1];
-        this.safariVersion = ua.match(/AppleWebKit\/([\d\.]+)/)![1];
+        const chromeMatch = ua.match(/Chrome\/(\d+)/);
+        if (chromeMatch) {
+            this.chromeVersion = chromeMatch[1];
+        }
+        const safariMatch = ua.match(/AppleWebKit\/([\d\.]+)/);
+        if (safariMatch) {
+            this.safariVersion = safariMatch[1];
+        }
         this.ua = ua;
-        this.impersonateCfg = getChromeConfig({
-            version: this.chromeVersion,
-            fingerprint: {
-                ja3: '772,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,23-0-45-17613-65281-18-43-65037-5-51-16-10-27-13-35-11,4588-29-23-24,0',
-                ja4: 't13d1514h2_002f,0035,009c,009d,1301,1302,1303,c013,c014,c02b,c02c,c02f,c030,cca8,cca9_0005,000a,000b,000d,0012,0017,001b,0023,002b,002d,0033,44cd,fe0d,ff01_0401,0403,0501,0503,0601,0804,0805,0806',
-                akami: '1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p'
-            }
-        });
+        const candidate = `chrome${this.chromeVersion}`;
+        const probe = new Curl();
+        try {
+            probe.setOpt(Curl.option.IMPERSONATE, candidate);
+            this.impersonateTarget = candidate;
+        } catch {
+            this.impersonateTarget = 'chrome136';
+        } finally {
+            probe.close();
+        }
     }
 
     curlImpersonateHeader(curl: Curl, headers?: object) {
@@ -133,7 +141,9 @@ export class CurlControl extends AsyncService {
         }>((resolve, reject) => {
             const actx = this.asyncLocalContext.ctx;
             let contentType = '';
-            const curl = Curl.impersonate(this.impersonateCfg || Browser.Chrome);
+            const curl = new Curl();
+            curl.setOpt(Curl.option.IMPERSONATE, this.impersonateTarget);
+            curl.setOpt(Curl.option.ACCEPT_ENCODING, 'gzip, deflate, br, zstd');
             curl.enable(CurlFeature.StreamResponse);
             curl.setOpt('URL', urlToCrawl.toString());
             curl.setOpt(Curl.option.FOLLOWLOCATION, false);
@@ -141,7 +151,7 @@ export class CurlControl extends AsyncService {
             curl.setOpt(Curl.option.TIMEOUT_MS, crawlOpts?.timeoutMs || 30_000);
             curl.setOpt(Curl.option.CONNECTTIMEOUT_MS, 3_000);
             curl.setOpt(Curl.option.LOW_SPEED_LIMIT, 32768);
-            curl.setOpt(Curl.option.LOW_SPEED_TIME, 5_000);
+            curl.setOpt(Curl.option.LOW_SPEED_TIME, 5);
             if (crawlOpts?.method) {
                 curl.setOpt(Curl.option.CUSTOMREQUEST, crawlOpts.method.toUpperCase());
             }
@@ -199,9 +209,21 @@ export class CurlControl extends AsyncService {
 
             let curlStream: Readable | undefined;
             let streamRecvCounter = 0;
+            let curlClosed = false;
+            const safeCloseCurl = () => {
+                if (curlClosed) {
+                    return;
+                }
+                curlClosed = true;
+                try {
+                    curl.close();
+                } catch {
+                    // already closed
+                }
+            };
             curl.on('error', (err, errCode) => {
                 this.asyncLocalContext.bridge(actx, () => {
-                    curl.close();
+                    safeCloseCurl();
                     const err2 = this.digestCurlCode(errCode, err.message) ||
                         new AssertionFailureError(`Failed to access ${urlToCrawl.origin}: ${err.message}`);
                     err2.cause ??= err;
@@ -225,11 +247,13 @@ export class CurlControl extends AsyncService {
             let statusText: string | undefined;
             let contentEncoding = '';
             curl.once('end', () => {
-                if (curlStream) {
-                    curlStream.once('end', () => curl.close());
+                if (curlStream && !curlStream.readableEnded && !curlStream.destroyed) {
+                    curlStream.once('end', safeCloseCurl);
+                    curlStream.once('close', safeCloseCurl);
+                    curlStream.once('error', safeCloseCurl);
                     return;
                 }
-                curl.close();
+                safeCloseCurl();
             });
             curl.on('stream', (stream, statusCode, headers) => {
                 status = statusCode;
@@ -274,6 +298,11 @@ export class CurlControl extends AsyncService {
                 stream.pipe(passThrough);
                 stream.once('error', (err) => {
                     passThrough.destroy(err);
+                });
+                passThrough.once('close', () => {
+                    if (curlStream && !curlStream.readableEnded && !curlStream.destroyed) {
+                        curlStream.destroy();
+                    }
                 });
                 stream = passThrough;
                 stream.once('end', () => {
