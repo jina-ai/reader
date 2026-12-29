@@ -8,6 +8,7 @@ import { marshalErrorLike } from 'civkit/lang';
 import { GlobalLogger } from './logger';
 import { Threaded } from '../services/threaded';
 import { StorageLayer } from '../db/noop-storage';
+import { evaluateRobotsTxt } from '../utils/robots-txt';
 
 
 export const md5Hasher = new HashManager('md5', 'hex');
@@ -65,60 +66,9 @@ export class RobotsTxtService extends AsyncService {
             }
             throw new AssertionFailureError(`Failed to load robots.txt from ${url.origin}: ${err}`);
         }
-        const myUa = inputMyUa.toLowerCase();
-        const lines = robotTxt.split(/\r?\n/g);
-
-        let currentUa = myUa || '*';
-        let uaLine = 'User-Agent: *';
-        const pathNormalized = `${url.pathname}?`;
-
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('#') || !trimmed) {
-                continue;
-            }
-            const [k, ...rest] = trimmed.split(':');
-            const key = k.trim().toLowerCase();
-            const value = rest.join(':').trim();
-
-            if (key === 'user-agent') {
-                currentUa = value.toLowerCase();
-                if (value === '*') {
-                    currentUa = myUa;
-                }
-                uaLine = line;
-                continue;
-            }
-
-            if (currentUa !== myUa) {
-                continue;
-            }
-
-            if (key === 'disallow') {
-                if (!value) {
-                    return true;
-                }
-                if (value.includes('*')) {
-                    const [head, tail] = value.split('*');
-                    if (url.pathname.startsWith(head) && url.pathname.endsWith(tail)) {
-                        throw new ResourcePolicyDenyError(`Access to ${url.href} is disallowed by site robots.txt: For ${uaLine}, ${line}`);
-                    }
-                } else if (pathNormalized.startsWith(value)) {
-                    throw new ResourcePolicyDenyError(`Access to ${url.href} is disallowed by site robots.txt: For ${uaLine}, ${line}`);
-                }
-
-                continue;
-            }
-
-            if (key === 'allow') {
-                if (!value) {
-                    return true;
-                }
-                if (pathNormalized.startsWith(value)) {
-                    return true;
-                }
-                continue;
-            }
+        const verdict = evaluateRobotsTxt(robotTxt, url, inputMyUa);
+        if (!verdict.allowed) {
+            throw new ResourcePolicyDenyError(`Access to ${url.href} is disallowed by site robots.txt: For ${verdict.uaLine}, ${verdict.ruleLine}`);
         }
 
         return true;
